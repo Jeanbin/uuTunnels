@@ -77,6 +77,7 @@ struct StateResponse {
     auto_hide_uu: bool,
     ssh_terminal: config::SshTerminalConfig,
     config_path: String,
+    app_version: String,
     ui_port: u16,
     ui_boot_id: String,
     ui_reload_seq: u64,
@@ -240,6 +241,7 @@ async fn build_state_payload(state: &AppState) -> StateResponse {
         auto_hide_uu: cfg.auto_hide_uu,
         ssh_terminal: ssh_terminal_cfg,
         config_path: state.config_path.display().to_string(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
         ui_port: cfg.ui_port,
         ui_boot_id: state.ui_boot_id.clone(),
         ui_reload_seq: state.ui_reload_seq.load(Ordering::SeqCst),
@@ -1087,6 +1089,8 @@ mod tests {
         assert!(buf.contains("rx_bps"));
         assert!(buf.contains("pinned"));
         assert!(buf.contains("url_path"));
+        assert!(buf.contains("app_version"));
+        assert!(buf.contains(env!("CARGO_PKG_VERSION")));
 
         root.cancel();
         let _ = std::fs::remove_file(&tmp);

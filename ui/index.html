@@ -274,6 +274,7 @@
   }
   .brand {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
@@ -292,6 +293,131 @@
   .brand-sub {
     color: var(--text-dim);
     font-size: 11px;
+  }
+  .brand-ver {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    padding: 1px 6px;
+    font-size: 11px;
+    cursor: pointer;
+    white-space: pre;
+    line-height: 1.25;
+  }
+  .brand-ver:hover {
+    border-color: var(--border-bright);
+    color: var(--text);
+  }
+  .update-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .update-badge {
+    display: inline-flex;
+    align-items: center;
+    color: var(--warn);
+    border: 1px solid #8a5a10;
+    background: var(--warn-dim);
+    padding: 1px 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: pre;
+    line-height: 1.25;
+  }
+  .update-badge:hover {
+    border-color: var(--warn);
+    background: #3d2c0d;
+    color: #fcd34d;
+  }
+  .update-popover {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 6px;
+    width: 390px;
+    max-width: min(440px, calc(100vw - 32px));
+    background: var(--panel);
+    border: 1px solid var(--warn);
+    z-index: 1600;
+    flex-direction: column;
+  }
+  .update-popover::before {
+    content: '';
+    position: absolute;
+    top: -10px;
+    left: 0;
+    right: 0;
+    height: 10px;
+  }
+  .update-wrap:hover .update-popover,
+  .update-wrap:focus-within .update-popover {
+    display: flex;
+  }
+  .update-pop-head {
+    padding: 6px 10px;
+    background: var(--panel-alt);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .update-pop-title {
+    color: var(--warn);
+    font-weight: 700;
+    font-size: 12px;
+  }
+  .update-pop-meta {
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .update-pop-body {
+    padding: 8px 10px;
+    max-height: 280px;
+    overflow-y: auto;
+    color: var(--text);
+    font-size: 11.5px;
+    line-height: 1.45;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-bright) var(--bg);
+    word-break: break-word;
+  }
+  .update-pop-body .up-h {
+    color: #ffffff;
+    font-weight: 700;
+    margin: 6px 0 3px;
+    border-bottom: 1px dashed var(--border);
+    padding-bottom: 2px;
+  }
+  .update-pop-body .up-h:first-child {
+    margin-top: 0;
+  }
+  .update-pop-body .up-li {
+    padding-left: 10px;
+    margin: 2px 0;
+    color: var(--text);
+  }
+  .update-pop-body .up-p {
+    margin: 3px 0;
+    color: var(--text-dim);
+  }
+  .update-pop-body .up-code {
+    color: var(--cyan);
+    border: 1px solid #1d4f6b;
+    background: var(--cyan-dim);
+    padding: 0 3px;
+    font-size: 11px;
+  }
+  .update-pop-foot {
+    padding: 6px 10px;
+    background: var(--panel-alt);
+    border-top: 1px dashed var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
   .telemetry {
     display: flex;
@@ -364,6 +490,21 @@
     align-items: center;
     gap: 6px;
   }
+  /* Align grep> horizontally with the "服务名称" column (8px body pad + 1px card border + 108px ctrl + 70px proto = 187px = 10px head pad + 177px) */
+  .section-head-rules {
+    justify-content: flex-start;
+    gap: 6px 0;
+  }
+  .section-head-rules .section-title {
+    flex: 0 0 auto;
+    min-width: 177px;
+    padding-right: 8px;
+    white-space: nowrap;
+  }
+  .section-head-rules .section-actions {
+    margin-left: auto;
+    padding-left: 8px;
+  }
   .section-body {
     padding: 6px 8px;
   }
@@ -390,7 +531,7 @@
     border: none;
     outline: none;
     color: var(--text);
-    width: 210px;
+    width: 230px;
     font-size: 12px;
   }
   .grep-input::placeholder {
@@ -1150,6 +1291,17 @@
     .guide-steps {
       grid-template-columns: 1fr;
     }
+    .section-head-rules {
+      gap: 6px;
+    }
+    .section-head-rules .section-title {
+      min-width: auto;
+      padding-right: 0;
+    }
+    .section-head-rules .section-actions {
+      margin-left: 0;
+      padding-left: 0;
+    }
   }
 </style>
 </head>
@@ -1162,6 +1314,21 @@
       <div class="brand">
         <span class="brand-logo">UU://TUI</span>
         <span class="brand-title">uuTunnels 端口映射控制台</span>
+        <button id="app-version-btn" type="button" class="brand-ver" title="点击检查 GitHub Releases 新版本" onclick="checkAppUpdate(true)">v...</button>
+        <div id="update-badge-wrap" class="update-wrap" style="display:none;">
+          <a id="update-link" class="update-badge" href="https://github.com/Jeanbin/uuTunnels/releases" target="_blank" rel="noopener"></a>
+          <div id="update-popover" class="update-popover" role="tooltip">
+            <div class="update-pop-head">
+              <div id="update-pop-title" class="update-pop-title"></div>
+              <div id="update-pop-meta" class="update-pop-meta"></div>
+            </div>
+            <div id="update-pop-body" class="update-pop-body"></div>
+            <div class="update-pop-foot">
+              <a id="update-pop-go" class="tui-btn tui-btn-sm tui-btn-accent" href="https://github.com/Jeanbin/uuTunnels/releases" target="_blank" rel="noopener" style="text-decoration:none;">[ 前往 Releases 下载 ↗ ]</a>
+              <button type="button" class="tui-btn tui-btn-sm tui-btn-muted" onclick="checkAppUpdate(true)">[ 重新检测 ]</button>
+            </div>
+          </div>
+        </div>
         <span class="brand-sub">// 基于 SSH 基座的安全端口映射 · 独立开关 · 后台常驻</span>
       </div>
       <div class="telemetry">
@@ -1203,30 +1370,30 @@
 
   <!-- 2. 机器与独立端口映射规则 -->
   <section class="section">
-    <div class="section-head">
+    <div class="section-head section-head-rules">
       <div class="section-title">
         <span class="section-idx">[2]</span>
         <span>机器与独立端口映射规则</span>
       </div>
+      <div class="grep-box">
+        <span class="grep-prompt">grep&gt;</span>
+        <input
+          id="filter-query"
+          name="uutunnels_rule_search"
+          class="grep-input"
+          type="search"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+          readonly
+          onfocus="this.removeAttribute('readonly')"
+          placeholder="过滤名称 / 端口 / IP..."
+          oninput="render()"
+        />
+        <button id="btn-clear-filter" class="tui-btn tui-btn-sm tui-btn-muted" style="display:none" onclick="clearFilter()">[x]</button>
+      </div>
       <div class="section-actions">
-        <div class="grep-box">
-          <span class="grep-prompt">grep&gt;</span>
-          <input
-            id="filter-query"
-            name="uutunnels_rule_search"
-            class="grep-input"
-            type="search"
-            autocomplete="off"
-            autocorrect="off"
-            autocapitalize="off"
-            spellcheck="false"
-            readonly
-            onfocus="this.removeAttribute('readonly')"
-            placeholder="过滤名称 / 端口 / IP..."
-            oninput="render()"
-          />
-          <button id="btn-clear-filter" class="tui-btn tui-btn-sm tui-btn-muted" style="display:none" onclick="clearFilter()">[x]</button>
-        </div>
         <button id="btn-only-enabled" class="tui-check" onclick="toggleOnlyEnabled()">[ ] 仅看已开启</button>
         <button class="tui-btn tui-btn-accent" onclick="openMachineModal()">[ + 新增机器 ]</button>
       </div>
@@ -1559,6 +1726,7 @@ let state = {
   auto_hide_uu: false,
   ssh_terminal: { kind: 'auto', custom_path: '', custom_args: '' },
   config_path: '',
+  app_version: '',
   ui_port: 17890,
   ui_boot_id: '',
   ui_reload_seq: 0
@@ -1573,6 +1741,9 @@ let selectedTermKind = 'auto';
 let activeSshMenuRuleId = null;
 let clearRuleSshPwd = false;
 let clearRuleSshKeypp = false;
+let latestReleaseInfo = null;
+let updateCheckTriggered = false;
+let updateCheckInFlight = false;
 const ruleSpeedCache = {};
 
 function esc(s) {
@@ -1784,6 +1955,21 @@ function render() {
   if (btnSshTerm) {
     const tKind = (state.ssh_terminal && state.ssh_terminal.kind) || 'auto';
     btnSshTerm.textContent = '[ >_ SSH终端: ' + termShortLabel(tKind) + ' ]';
+  }
+
+  const verBtn = document.getElementById('app-version-btn');
+  if (verBtn) {
+    const curVer = (state.app_version || '').trim();
+    verBtn.textContent = curVer ? ('v' + curVer.replace(/^[vV]/, '')) : 'v...';
+  }
+  if (state.app_version) {
+    if (latestReleaseInfo) {
+      applyUpdateInfo(latestReleaseInfo);
+    }
+    if (!updateCheckTriggered) {
+      updateCheckTriggered = true;
+      checkAppUpdate(false);
+    }
   }
 
   const qInput = document.getElementById('filter-query');
@@ -2791,11 +2977,219 @@ document.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('resize', closeSshTermMenu);
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/Jeanbin/uuTunnels/releases/latest';
+const GITHUB_RELEASES_LIST_API = 'https://api.github.com/repos/Jeanbin/uuTunnels/releases?per_page=5';
+const GITHUB_RELEASES_PAGE = 'https://github.com/Jeanbin/uuTunnels/releases';
+const UPDATE_CACHE_KEY = 'uutunnels_latest_release_cache_v1';
+const UPDATE_CACHE_TTL_MS = 30 * 60 * 1000;
+
+function parseSemver(tag) {
+  const clean = String(tag || '').trim().replace(/^[vV]/, '');
+  const m = clean.match(/^(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?/);
+  if (!m) return null;
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3] || 0),
+    pre: m[4] || ''
+  };
+}
+
+function compareSemver(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+  if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1;
+  if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1;
+  if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1;
+  if (!pa.pre && pb.pre) return 1;
+  if (pa.pre && !pb.pre) return -1;
+  if (pa.pre === pb.pre) return 0;
+  return pa.pre > pb.pre ? 1 : -1;
+}
+
+function sanitizeReleaseUrl(url) {
+  const raw = String(url || '').trim();
+  if (/^https:\/\/github\.com\/Jeanbin\/uuTunnels\/releases(\/|$)/i.test(raw)) {
+    return raw;
+  }
+  return GITHUB_RELEASES_PAGE;
+}
+
+function formatInlineReleaseMd(escapedText) {
+  return escapedText
+    .replace(/`([^`\n]+)`/g, '<code class="up-code">$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+}
+
+function formatReleaseNotes(raw) {
+  const text = String(raw || '').replace(/\r\n/g, '\n').trim();
+  if (!text) {
+    return '<div class="up-p">暂无更新说明，点击前往 GitHub Releases 查看详情。</div>';
+  }
+  const clipped = text.length > 4000 ? (text.slice(0, 4000) + '\n...') : text;
+  const lines = clipped.split('\n');
+  const html = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const hMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+    if (hMatch) {
+      html.push('<div class="up-h">' + formatInlineReleaseMd(esc(hMatch[1])) + '</div>');
+      continue;
+    }
+    const liMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+    if (liMatch) {
+      html.push('<div class="up-li">• ' + formatInlineReleaseMd(esc(liMatch[1])) + '</div>');
+      continue;
+    }
+    html.push('<div class="up-p">' + formatInlineReleaseMd(esc(trimmed)) + '</div>');
+  }
+  return html.join('') || '<div class="up-p">暂无更新说明，点击前往 GitHub Releases 查看详情。</div>';
+}
+
+function formatReleaseDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return y + '-' + m + '-' + day;
+}
+
+function applyUpdateInfo(info) {
+  latestReleaseInfo = info || null;
+  const wrap = document.getElementById('update-badge-wrap');
+  if (!wrap) return;
+  const curVer = (state.app_version || '').trim();
+  if (!info || !info.latestTag || !curVer || compareSemver(info.latestTag, curVer) <= 0) {
+    wrap.style.display = 'none';
+    return false;
+  }
+  const tagText = info.latestTag.startsWith('v') || info.latestTag.startsWith('V')
+    ? info.latestTag
+    : ('v' + info.latestTag);
+  const curText = 'v' + curVer.replace(/^[vV]/, '');
+  const href = sanitizeReleaseUrl(info.htmlUrl);
+  const linkEl = document.getElementById('update-link');
+  const titleEl = document.getElementById('update-pop-title');
+  const metaEl = document.getElementById('update-pop-meta');
+  const bodyEl = document.getElementById('update-pop-body');
+  const goEl = document.getElementById('update-pop-go');
+  if (linkEl) {
+    linkEl.href = href;
+    linkEl.textContent = '[★ 新版本 ' + tagText + ' ↗]';
+  }
+  if (goEl) {
+    goEl.href = href;
+  }
+  if (titleEl) {
+    const relName = String(info.name || '').trim();
+    const sameTitle = !relName || relName.toLowerCase() === tagText.toLowerCase() || relName.toLowerCase() === info.latestTag.toLowerCase();
+    titleEl.textContent = sameTitle ? ('发现新版本 ' + tagText) : ('发现新版本 ' + tagText + ' · ' + relName);
+  }
+  if (metaEl) {
+    const dateStr = formatReleaseDate(info.publishedAt);
+    metaEl.textContent = '当前 ' + curText + (dateStr ? (' · 发布于 ' + dateStr) : '') + '（悬停查看详情 / 点击前往下载）';
+  }
+  if (bodyEl) {
+    bodyEl.innerHTML = formatReleaseNotes(info.body);
+  }
+  wrap.style.display = 'inline-flex';
+  return true;
+}
+
+function readUpdateCache() {
+  try {
+    const raw = localStorage.getItem(UPDATE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.checkedAt || !parsed.latestTag) return null;
+    if ((Date.now() - Number(parsed.checkedAt)) > UPDATE_CACHE_TTL_MS) return null;
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeUpdateCache(info) {
+  try {
+    localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify(info));
+  } catch (_) {}
+}
+
+async function fetchLatestGithubRelease() {
+  const headers = { Accept: 'application/vnd.github+json' };
+  let res = await fetch(GITHUB_RELEASES_API, { headers, cache: 'no-store' });
+  let data = null;
+  if (res.status === 404) {
+    const listRes = await fetch(GITHUB_RELEASES_LIST_API, { headers, cache: 'no-store' });
+    if (!listRes.ok) {
+      throw new Error('HTTP ' + listRes.status);
+    }
+    const list = await listRes.json();
+    if (Array.isArray(list)) {
+      data = list.find(x => x && !x.draft && !x.prerelease) || list.find(x => x && !x.draft) || null;
+    }
+  } else {
+    if (!res.ok) {
+      throw new Error('HTTP ' + res.status);
+    }
+    data = await res.json();
+  }
+  if (!data || !data.tag_name) return null;
+  return {
+    checkedAt: Date.now(),
+    latestTag: String(data.tag_name || '').trim(),
+    name: String(data.name || '').trim(),
+    body: String(data.body || ''),
+    htmlUrl: sanitizeReleaseUrl(data.html_url),
+    publishedAt: String(data.published_at || '')
+  };
+}
+
+async function checkAppUpdate(force) {
+  if (!force) {
+    const cached = readUpdateCache();
+    if (cached) {
+      applyUpdateInfo(cached);
+      return;
+    }
+  }
+  if (updateCheckInFlight) return;
+  updateCheckInFlight = true;
+  try {
+    const info = await fetchLatestGithubRelease();
+    if (!info) {
+      if (force) showToast('暂未获取到 GitHub Releases 发布信息');
+      return;
+    }
+    writeUpdateCache(info);
+    const hasNew = applyUpdateInfo(info);
+    if (force) {
+      if (hasNew) {
+        showToast('发现新版本 ' + info.latestTag + '，悬停提示可查看更新内容');
+      } else {
+        const cur = state.app_version ? ('v' + state.app_version.replace(/^[vV]/, '')) : '';
+        showToast('当前已是最新版本' + (cur ? (' (' + cur + ')') : ''));
+      }
+    }
+  } catch (e) {
+    if (force) {
+      showToast('检查更新失败: ' + (e && e.message ? e.message : '网络异常'), true);
+    }
+  } finally {
+    updateCheckInFlight = false;
+  }
+}
+
 applyUuRailState();
 applyGuideState();
 refreshState();
 loadSshTerminals(false);
 setInterval(refreshState, 2000);
+setInterval(() => checkAppUpdate(false), 2 * 60 * 60 * 1000);
 </script>
 </body>
 </html>

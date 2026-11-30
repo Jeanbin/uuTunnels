@@ -1,6 +1,6 @@
 [package]
 name = "uuTunnels"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "Windows tray & web UI port-forwarding manager multiplexed over a single SSH / SOCKS5 / Direct tunnel base"
 
