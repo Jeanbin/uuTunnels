@@ -117,3 +117,10 @@ cargo build --release -j 2
 
 - 感谢 **[VallierDev/uu-remote-linux](https://github.com/VallierDev/uu-remote-linux)** 提供的非官方 UU 远程 Linux 被控端实现，使 Linux 服务器、NAS 虚拟机等无桌面或类 Unix 环境也能够低成本接入网易 UU 远程内网穿透生态。
 - 基于 `russh`、`axum`、`tokio`、`tray-icon`、`windows-sys` 等优秀开源 Rust crate 构建。
+- 感谢 [LINUX DO](https://linux.do/) 社区提供的技术交流平台与开源分享氛围。
+
+---
+
+## 八、开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。
