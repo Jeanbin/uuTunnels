@@ -944,6 +944,30 @@
     border-color: var(--border);
     background: var(--panel-alt);
   }
+  .uu-tag-warn {
+    color: var(--warn);
+    border-color: var(--warn);
+    background: var(--warn-dim);
+  }
+  .uu-elev-banner {
+    border: 1px solid var(--warn);
+    background: var(--warn-dim);
+    color: var(--warn);
+    padding: 6px 7px;
+    font-size: 11px;
+    line-height: 1.35;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .tui-btn-warn {
+    border-color: var(--warn);
+    color: var(--warn);
+    background: rgba(245, 158, 11, 0.08);
+  }
+  .tui-btn-warn:hover {
+    background: rgba(245, 158, 11, 0.18);
+  }
 
   .empty-line {
     color: var(--text-muted);
@@ -1466,6 +1490,10 @@
       <div class="uu-rail-hint">防误关 x 导致基座断开；仅收纳端口映射/设备窗口</div>
     </div>
     <div class="uu-rail-actions">
+      <div id="uu-elev-banner" class="uu-elev-banner" style="display:none">
+        <div>[!] 检测到 UU 远程以管理员权限运行，普通权限无法收纳/恢复其窗口。</div>
+        <button type="button" class="tui-btn tui-btn-sm tui-btn-warn uu-rail-btn-full" onclick="relaunchAsAdmin()">[ 🛡 以管理员重启以收纳 ]</button>
+      </div>
       <button id="btn-auto-hide-uu" class="tui-check uu-rail-btn-full" onclick="toggleAutoHideUu()">[ ] 基座连上自动收纳</button>
       <button class="tui-btn tui-btn-primary uu-rail-btn-full" onclick="hidePortmapWindows()">[ &gt;_ 一键收纳端口映射 ]</button>
       <div class="uu-rail-btn-row">
@@ -1722,6 +1750,7 @@ let state = {
   machines: [],
   rules: [],
   uu_windows: [],
+  is_elevated: false,
   autostart: false,
   auto_hide_uu: false,
   ssh_terminal: { kind: 'auto', custom_path: '', custom_args: '' },
@@ -2149,6 +2178,11 @@ function render() {
   // Render UU windows (far-right vertical rail)
   const uuList = document.getElementById('uu-list');
   const wins = state.uu_windows || [];
+  const elevBanner = document.getElementById('uu-elev-banner');
+  if (elevBanner) {
+    const needElev = !state.is_elevated && wins.some(w => w.requires_elevation);
+    elevBanner.style.display = needElev ? '' : 'none';
+  }
   const uuCountEl = document.getElementById('uu-count');
   const uuCountCollapsedEl = document.getElementById('uu-count-collapsed');
   if (uuCountEl) uuCountEl.textContent = String(wins.length);
@@ -2167,6 +2201,9 @@ function render() {
             ? '<span class="tui-status st-ok">[● 已收纳]</span>'
             : '<span class="tui-status st-wait">[● 已隐藏]</span>')
         : '<span class="tui-status st-off">[○ 可见]</span>';
+      const elevTag = w.requires_elevation
+        ? '<span class="uu-tag uu-tag-warn">[需管理员权限]</span>'
+        : '';
       const actionBtn = w.visible
         ? '<button class="tui-btn tui-btn-sm tui-btn-accent" onclick="hideUuWindow(' + w.hwnd + ')">[ 隐藏收纳 ]</button>'
         : '<button class="tui-btn tui-btn-sm tui-btn-primary" onclick="showUuWindow(' + w.hwnd + ')">[ 恢复显示 ]</button>';
@@ -2176,7 +2213,7 @@ function render() {
           '<span class="base-prompt">&gt;_</span>' +
           '<span class="uu-title" title="' + esc(titleText) + '">' + esc(titleText) + '</span>' +
         '</div>' +
-        '<div class="uu-card-tags">' + kindTag + stateTag + '</div>' +
+        '<div class="uu-card-tags">' + kindTag + stateTag + elevTag + '</div>' +
         '<div class="uu-card-foot">' +
           '<span class="uu-meta" title="PID ' + w.pid + ' · HWND ' + w.hwnd + '">PID ' + w.pid + ' · ' + w.hwnd + '</span>' +
           actionBtn +
@@ -2421,18 +2458,65 @@ async function deleteRule(id) {
   } catch (e) { showToast(e.message, true); }
 }
 
+async function relaunchAsAdmin(opts) {
+  try {
+    const res = await api('/api/app/relaunch-admin', {
+      method: 'POST',
+      body: JSON.stringify(opts || {})
+    });
+    if (res.already_elevated) {
+      showToast('当前已是管理员权限');
+      await refreshState();
+      return;
+    }
+    showToast('正在以管理员身份重启 uuTunnels，页面将自动刷新...');
+    let tries = 0;
+    const pollId = setInterval(() => {
+      tries += 1;
+      checkReloadSignal();
+      if (isReloadingPage || tries >= 20) {
+        clearInterval(pollId);
+      }
+    }, 500);
+  } catch (e) { showToast(e.message, true); }
+}
+
 async function hideUuWindow(hwnd) {
   try {
-    await api('/api/uu/hide/' + hwnd, { method: 'POST' });
-    showToast('已收纳窗口 HWND ' + hwnd);
+    const res = await api('/api/uu/hide/' + hwnd, { method: 'POST' });
+    if (res.elevation_required) {
+      showToast(res.error || '需要管理员权限才能隐藏 UU 窗口', true);
+      await refreshState();
+      if (confirm((res.error || '网易UU远程以管理员权限运行，普通权限无法隐藏其窗口。') + '\n\n是否立即以管理员身份重启 uuTunnels 并隐藏该窗口？')) {
+        await relaunchAsAdmin({ hide_hwnd: hwnd });
+      }
+      return;
+    }
+    if (res.ok === false) {
+      showToast(res.error || ('隐藏窗口失败 HWND ' + hwnd), true);
+    } else {
+      showToast('已收纳窗口 HWND ' + hwnd);
+    }
     await refreshState();
   } catch (e) { showToast(e.message, true); }
 }
 
 async function showUuWindow(hwnd) {
   try {
-    await api('/api/uu/show/' + hwnd, { method: 'POST' });
-    showToast('已恢复窗口 HWND ' + hwnd);
+    const res = await api('/api/uu/show/' + hwnd, { method: 'POST' });
+    if (res.elevation_required) {
+      showToast(res.error || '需要管理员权限才能恢复 UU 窗口', true);
+      await refreshState();
+      if (confirm((res.error || '网易UU远程以管理员权限运行，普通权限无法恢复其窗口。') + '\n\n是否立即以管理员身份重启 uuTunnels 并恢复该窗口？')) {
+        await relaunchAsAdmin({ show_hwnd: hwnd });
+      }
+      return;
+    }
+    if (res.ok === false) {
+      showToast(res.error || ('恢复窗口失败 HWND ' + hwnd), true);
+    } else {
+      showToast('已恢复窗口 HWND ' + hwnd);
+    }
     await refreshState();
   } catch (e) { showToast(e.message, true); }
 }
@@ -2440,7 +2524,23 @@ async function showUuWindow(hwnd) {
 async function hidePortmapWindows() {
   try {
     const res = await api('/api/uu/hide-portmap', { method: 'POST' });
-    showToast('已收纳 ' + (res.hidden_count ?? res.count ?? 0) + ' 个端口映射窗口');
+    const count = res.hidden_count ?? res.count ?? 0;
+    const failed = res.failed_count ?? 0;
+    if (res.elevation_required) {
+      showToast(res.error || '需要管理员权限才能收纳 UU 窗口', true);
+      await refreshState();
+      if (confirm((res.error || '网易UU远程以管理员权限运行，普通权限无法收纳其窗口。') + '\n\n是否立即以管理员身份重启 uuTunnels 并一键收纳？')) {
+        await relaunchAsAdmin({ hide_portmap: true });
+      }
+      return;
+    }
+    if (res.ok === false || (failed > 0 && count === 0)) {
+      showToast(res.error || '收纳端口映射窗口失败', true);
+    } else if (failed > 0) {
+      showToast('已收纳 ' + count + ' 个窗口，' + failed + ' 个失败', true);
+    } else {
+      showToast('已收纳 ' + count + ' 个端口映射窗口');
+    }
     await refreshState();
   } catch (e) { showToast(e.message, true); }
 }
@@ -2448,7 +2548,23 @@ async function hidePortmapWindows() {
 async function showAllUuWindows() {
   try {
     const res = await api('/api/uu/show-all', { method: 'POST' });
-    showToast('已恢复 ' + (res.restored_count ?? res.count ?? 0) + ' 个隐藏窗口');
+    const count = res.restored_count ?? res.count ?? 0;
+    const failed = res.failed_count ?? 0;
+    if (res.elevation_required) {
+      showToast(res.error || '需要管理员权限才能恢复 UU 窗口', true);
+      await refreshState();
+      if (confirm((res.error || '网易UU远程以管理员权限运行，普通权限无法恢复其窗口。') + '\n\n是否立即以管理员身份重启 uuTunnels 并恢复全部窗口？')) {
+        await relaunchAsAdmin({ show_all: true });
+      }
+      return;
+    }
+    if (res.ok === false || (failed > 0 && count === 0)) {
+      showToast(res.error || '恢复隐藏窗口失败', true);
+    } else if (failed > 0) {
+      showToast('已恢复 ' + count + ' 个窗口，' + failed + ' 个失败', true);
+    } else {
+      showToast('已恢复 ' + count + ' 个隐藏窗口');
+    }
     await refreshState();
   } catch (e) { showToast(e.message, true); }
 }

@@ -392,6 +392,17 @@ pub fn run_tray_loop(
             DispatchMessageW(&msg);
         }
         if msg.message == WM_TIMER {
+            if shutdown.is_cancelled() {
+                if !app_state.skip_restore_on_exit.load(Ordering::Relaxed) {
+                    let _ = uu_window::restore_all_hidden();
+                }
+                unsafe {
+                    KillTimer(hwnd, 1);
+                    DestroyWindow(hwnd);
+                    PostQuitMessage(0);
+                }
+                return;
+            }
             // Apply latest snapshot updates non-blockingly
             let mut latest: Option<TraySnapshot> = None;
             while let Ok(s) = rx_snap.try_recv() {
@@ -440,9 +451,15 @@ pub fn run_tray_loop(
                 if id_str == ID_OPEN {
                     trigger_open_ui(ui_port, app_state.ui_reload_seq.clone());
                 } else if id_str == ID_HIDE_UU {
-                    let _ = uu_window::hide_portmap_windows();
+                    let res = uu_window::hide_portmap_windows();
+                    if res.elevation_required {
+                        tracing::warn!("tray hide_portmap_windows blocked by elevation: {:?}", res.error);
+                    }
                 } else if id_str == ID_SHOW_UU {
-                    let _ = uu_window::restore_all_hidden();
+                    let res = uu_window::restore_all_hidden();
+                    if res.elevation_required {
+                        tracing::warn!("tray restore_all_hidden blocked by elevation: {:?}", res.error);
+                    }
                 } else if id_str == ID_ENABLE_ALL {
                     let st = app_state.clone();
                     let trig = trigger_refresh.clone();
@@ -499,6 +516,8 @@ pub fn run_tray_loop(
         }
     }
 
-    let _ = uu_window::restore_all_hidden();
+    if !app_state.skip_restore_on_exit.load(Ordering::Relaxed) {
+        let _ = uu_window::restore_all_hidden();
+    }
     shutdown.cancel();
 }

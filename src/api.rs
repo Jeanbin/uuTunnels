@@ -11,9 +11,10 @@ use axum::routing::{get, post, put};
 use axum::Router;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const INDEX_HTML: &str = include_str!("../ui/index.html");
@@ -27,6 +28,8 @@ pub struct AppState {
     pub askpass: Arc<AskpassStore>,
     pub ui_boot_id: String,
     pub ui_reload_seq: Arc<AtomicU64>,
+    pub shutdown: CancellationToken,
+    pub skip_restore_on_exit: Arc<AtomicBool>,
 }
 
 #[derive(Serialize)]
@@ -73,6 +76,7 @@ struct StateResponse {
     machines: Vec<Machine>,
     rules: Vec<RuleView>,
     uu_windows: Vec<UuWindowInfo>,
+    is_elevated: bool,
     autostart: bool,
     auto_hide_uu: bool,
     ssh_terminal: config::SshTerminalConfig,
@@ -117,6 +121,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/settings/ssh-terminal", post(set_ssh_terminal))
         .route("/api/internal/askpass/{token}", post(consume_askpass))
         .route("/api/app/open-config-dir", post(open_config_dir))
+        .route("/api/app/relaunch-admin", post(relaunch_admin))
         .with_state(state)
 }
 
@@ -228,6 +233,9 @@ async fn build_state_payload(state: &AppState) -> StateResponse {
     let uu_windows = tokio::task::spawn_blocking(uu_window::list_uu_windows)
         .await
         .unwrap_or_default();
+    let is_elevated = tokio::task::spawn_blocking(uu_window::is_current_process_elevated)
+        .await
+        .unwrap_or(false);
     let auto = tokio::task::spawn_blocking(autostart::is_enabled)
         .await
         .unwrap_or(false);
@@ -237,6 +245,7 @@ async fn build_state_payload(state: &AppState) -> StateResponse {
         machines: cfg.machines,
         rules,
         uu_windows,
+        is_elevated,
         autostart: auto,
         auto_hide_uu: cfg.auto_hide_uu,
         ssh_terminal: ssh_terminal_cfg,
@@ -882,43 +891,85 @@ async fn list_uu_windows() -> impl IntoResponse {
 }
 
 async fn hide_uu_window(Path(hwnd): Path<isize>) -> impl IntoResponse {
-    let ok = tokio::task::spawn_blocking(move || uu_window::hide_window(hwnd))
+    let res = tokio::task::spawn_blocking(move || uu_window::hide_window(hwnd))
         .await
-        .unwrap_or(false);
+        .unwrap_or_else(|e| uu_window::WindowOpResult {
+            ok: false,
+            elevation_required: false,
+            error: Some(e.to_string()),
+        });
     let wins = tokio::task::spawn_blocking(uu_window::list_uu_windows)
         .await
         .unwrap_or_default();
-    Json(serde_json::json!({ "ok": ok, "windows": wins }))
+    Json(serde_json::json!({
+        "ok": res.ok,
+        "elevation_required": res.elevation_required,
+        "error": res.error,
+        "windows": wins
+    }))
 }
 
 async fn show_uu_window(Path(hwnd): Path<isize>) -> impl IntoResponse {
-    let ok = tokio::task::spawn_blocking(move || uu_window::show_window(hwnd))
+    let res = tokio::task::spawn_blocking(move || uu_window::show_window(hwnd))
         .await
-        .unwrap_or(false);
+        .unwrap_or_else(|e| uu_window::WindowOpResult {
+            ok: false,
+            elevation_required: false,
+            error: Some(e.to_string()),
+        });
     let wins = tokio::task::spawn_blocking(uu_window::list_uu_windows)
         .await
         .unwrap_or_default();
-    Json(serde_json::json!({ "ok": ok, "windows": wins }))
+    Json(serde_json::json!({
+        "ok": res.ok,
+        "elevation_required": res.elevation_required,
+        "error": res.error,
+        "windows": wins
+    }))
 }
 
 async fn hide_uu_portmap() -> impl IntoResponse {
-    let count = tokio::task::spawn_blocking(uu_window::hide_portmap_windows)
+    let res = tokio::task::spawn_blocking(uu_window::hide_portmap_windows)
         .await
-        .unwrap_or(0);
+        .unwrap_or_else(|e| uu_window::BatchWindowOpResult {
+            count: 0,
+            failed_count: 1,
+            elevation_required: false,
+            error: Some(e.to_string()),
+        });
     let wins = tokio::task::spawn_blocking(uu_window::list_uu_windows)
         .await
         .unwrap_or_default();
-    Json(serde_json::json!({ "hidden_count": count, "windows": wins }))
+    Json(serde_json::json!({
+        "ok": res.failed_count == 0,
+        "hidden_count": res.count,
+        "failed_count": res.failed_count,
+        "elevation_required": res.elevation_required,
+        "error": res.error,
+        "windows": wins
+    }))
 }
 
 async fn show_all_uu() -> impl IntoResponse {
-    let count = tokio::task::spawn_blocking(uu_window::restore_all_hidden)
+    let res = tokio::task::spawn_blocking(uu_window::restore_all_hidden)
         .await
-        .unwrap_or(0);
+        .unwrap_or_else(|e| uu_window::BatchWindowOpResult {
+            count: 0,
+            failed_count: 1,
+            elevation_required: false,
+            error: Some(e.to_string()),
+        });
     let wins = tokio::task::spawn_blocking(uu_window::list_uu_windows)
         .await
         .unwrap_or_default();
-    Json(serde_json::json!({ "restored_count": count, "windows": wins }))
+    Json(serde_json::json!({
+        "ok": res.failed_count == 0,
+        "restored_count": res.count,
+        "failed_count": res.failed_count,
+        "elevation_required": res.elevation_required,
+        "error": res.error,
+        "windows": wins
+    }))
 }
 
 #[derive(Deserialize)]
@@ -1033,6 +1084,82 @@ async fn open_config_dir(State(state): State<AppState>) -> impl IntoResponse {
     Json(serde_json::json!({ "ok": true }))
 }
 
+#[derive(Deserialize, Default)]
+struct RelaunchAdminBody {
+    #[serde(default)]
+    hide_hwnd: Option<isize>,
+    #[serde(default)]
+    show_hwnd: Option<isize>,
+    #[serde(default)]
+    hide_portmap: bool,
+    #[serde(default)]
+    show_all: bool,
+}
+
+async fn relaunch_admin(
+    State(state): State<AppState>,
+    body: Option<Json<RelaunchAdminBody>>,
+) -> impl IntoResponse {
+    let body = body.map(|b| b.0).unwrap_or_default();
+    let action = if let Some(h) = body.hide_hwnd {
+        Some(uu_window::RelaunchUuAction::HideHwnd(h))
+    } else if let Some(h) = body.show_hwnd {
+        Some(uu_window::RelaunchUuAction::ShowHwnd(h))
+    } else if body.hide_portmap {
+        Some(uu_window::RelaunchUuAction::HidePortmap)
+    } else if body.show_all {
+        Some(uu_window::RelaunchUuAction::ShowAll)
+    } else {
+        None
+    };
+
+    let already_elevated = tokio::task::spawn_blocking(uu_window::is_current_process_elevated)
+        .await
+        .unwrap_or(false);
+    if already_elevated {
+        if let Some(act) = action {
+            let _ = tokio::task::spawn_blocking(move || match act {
+                uu_window::RelaunchUuAction::HideHwnd(h) => {
+                    let _ = uu_window::hide_window(h);
+                }
+                uu_window::RelaunchUuAction::ShowHwnd(h) => {
+                    let _ = uu_window::show_window(h);
+                }
+                uu_window::RelaunchUuAction::HidePortmap => {
+                    let _ = uu_window::hide_portmap_windows();
+                }
+                uu_window::RelaunchUuAction::ShowAll => {
+                    let _ = uu_window::restore_all_hidden();
+                }
+            })
+            .await;
+        }
+        return Json(serde_json::json!({ "ok": true, "already_elevated": true })).into_response();
+    }
+
+    let ui_port = state.config.read().await.ui_port;
+    let config_path = state.config_path.clone();
+    let pid = std::process::id();
+    let res = tokio::task::spawn_blocking(move || {
+        uu_window::relaunch_as_admin(&config_path, ui_port, pid, action)
+    })
+    .await;
+
+    match res {
+        Ok(Ok(())) => {
+            state.skip_restore_on_exit.store(true, Ordering::Relaxed);
+            let shutdown = state.shutdown.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                shutdown.cancel();
+            });
+            Json(serde_json::json!({ "ok": true, "relaunching": true })).into_response()
+        }
+        Ok(Err(msg)) => err_resp(StatusCode::FORBIDDEN, msg).into_response(),
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1057,6 +1184,8 @@ mod tests {
             askpass: askpass.clone(),
             ui_boot_id: "boot-test-1".to_string(),
             ui_reload_seq: Arc::new(AtomicU64::new(0)),
+            shutdown: root.clone(),
+            skip_restore_on_exit: Arc::new(AtomicBool::new(false)),
         };
         let app = build_router(state);
 
@@ -1084,6 +1213,7 @@ mod tests {
         assert!(buf.contains("linux-host"));
         assert!(buf.contains("lan-nas"));
         assert!(buf.contains("auto_hide_uu"));
+        assert!(buf.contains("is_elevated"));
         assert!(buf.contains("ssh_terminal"));
         assert!(buf.contains("effective_ssh_username"));
         assert!(buf.contains("rx_bps"));
@@ -1357,6 +1487,8 @@ mod tests {
             askpass: Arc::new(AskpassStore::new()),
             ui_boot_id: "boot-xyz".to_string(),
             ui_reload_seq: reload_seq.clone(),
+            shutdown: root.clone(),
+            skip_restore_on_exit: Arc::new(AtomicBool::new(false)),
         };
         let app = build_router(state);
 
@@ -1400,6 +1532,18 @@ mod tests {
         s3.read_to_string(&mut buf3).await.unwrap();
         assert!(buf3.contains("\"ui_boot_id\":\"boot-xyz\""));
         assert!(buf3.contains("\"ui_reload_seq\":1"));
+
+        root.cancel();
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[tokio::test]
+    async fn api_uu_hide_invalid_hwnd_reports_failure() {
+        let (tmp, root, _askpass, port) = make_test_state().await;
+        let resp = send_http_json(port, "POST", "/api/uu/hide/0", "").await;
+        assert!(resp.contains("200 OK"));
+        assert!(resp.contains("\"ok\":false"));
+        assert!(resp.contains("\"elevation_required\":false"));
 
         root.cancel();
         let _ = std::fs::remove_file(&tmp);
